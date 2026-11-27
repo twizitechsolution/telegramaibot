@@ -1,0 +1,20 @@
+{
+  "name": "telegram-ai-sales-bot",
+  "version": "1.0.0",
+  "description": "Production-ready 24/7 Telegram AI Sales & Lead Conversion Bot using Express, @google/genai, and Supabase",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "set-webhook": "node src/utils/webhookSetup.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.2.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
