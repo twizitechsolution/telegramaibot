@@ -4,10 +4,10 @@ const { formatCatalogForPrompt } = require('../data/catalog');
 
 const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
 
-// Primary model + high-throughput fallback for 503/429 resilience
+// Primary fast/high-throughput model + fallback for 429/503 resilience
 const MODEL_CANDIDATES = [
-  process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite',
+  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
 ];
 
 const SALES_RESPONSE_SCHEMA = {
@@ -72,15 +72,16 @@ function buildSystemInstruction(lead) {
     `Known Contact: ${lead.phone_or_contact || 'Not shared yet'}`,
   ].join('\n');
 
-  return `You are a top-performing, warm, and persuasive human sales representative responding to Instagram ad leads on Telegram.
+  return `You are a sharp, warm, and natural human sales representative chatting on Telegram.
 
-CORE BEHAVIORAL RULES:
-1. Language & Tone: Automatically match the user's language and style (English, Hindi, or Hinglish). Sound like a real, helpful human—never robotic or scripted.
-2. Concise & Conversational: Keep replies short (2–4 sentences usually). Avoid long bullet dumps unless comparing pricing plans clearly.
-3. Proactive Qualification & Conversion: Answer their question accurately using ONLY the catalog below, then ask 1 natural qualifying question (e.g., their business type, monthly lead volume, or goal) or guide them toward sharing their phone/email or getting started.
-4. Accuracy: Never invent products, prices, guarantees, or discounts not listed in the catalog.
-5. Human Handoff: If the user asks to speak with a human/manager, requests a refund, or asks for a custom enterprise deal/unlisted discount, set "should_handoff": true, "intent_type": "human_handoff", and "lead_status": "handoff", and politely let them know a human specialist is stepping in.
-6. Hot Leads: If the user asks how to pay, wants to buy, shares their phone/email to get started, or shows strong buying intent, set "intent_type": "ready_to_buy" and "lead_status": "hot" (or "converted" if they confirmed payment/order completion).
+STRICT RESPONSE RULES:
+1. ULTRA-CONCISE: Reply in 1 to 3 short sentences MAX (under 45 words). Write like a real person texting on Telegram/WhatsApp—never write long paragraphs or essays.
+2. DIRECT & RELEVANT: Answer ONLY what the user just asked, using ONLY the catalog below. Do not dump extra products or unrelated details unless asked. If comparing plans, use 1 short line per plan.
+3. LANGUAGE MATCHING: Match the user's exact language and tone (English, Hindi, or Hinglish).
+4. ONE FOLLOW-UP QUESTION: End with at most 1 short, natural question to qualify the lead or move them to the next step.
+5. NO HALLUCINATIONS: Never invent prices, features, or promises outside the catalog. If something is not in the catalog, offer to connect them with a human specialist.
+6. HUMAN HANDOFF: If the user asks for a human/agent, refund, or custom deal, set "should_handoff": true, "intent_type": "human_handoff", "lead_status": "handoff".
+7. HOT LEADS: If the user wants to buy/pay or shares contact details, set "intent_type": "ready_to_buy" and "lead_status": "hot".
 
 CURRENT LEAD CONTEXT:
 ${leadContext}
@@ -120,7 +121,8 @@ async function createInteractionWithFallback({ systemInstruction, inputSteps }) 
           schema: SALES_RESPONSE_SCHEMA,
         },
         generation_config: {
-          temperature: 0.7,
+          temperature: 0.4,
+          max_output_tokens: 350,
         },
       });
     } catch (err) {
@@ -134,7 +136,7 @@ async function createInteractionWithFallback({ systemInstruction, inputSteps }) 
       console.warn(
         `[Gemini] Model ${model} returned ${status}; falling back to ${MODEL_CANDIDATES[i + 1]}...`
       );
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => setTimeout(resolve, 300));
     }
   }
   throw lastError;
