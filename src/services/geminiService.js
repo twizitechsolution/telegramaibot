@@ -4,8 +4,11 @@ const { formatCatalogForPrompt } = require('../data/catalog');
 
 const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
 
-// Using gemini-4-hydrogen (replaces legacy gemini-2.5-flash)
-const MODEL_NAME = 'gemini-4-hydrogen';
+// Primary model + high-throughput fallback for 503/429 resilience
+const MODEL_CANDIDATES = [
+  process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+];
 
 const SALES_RESPONSE_SCHEMA = {
   type: 'object',
@@ -100,6 +103,44 @@ function mapHistoryToSteps(history) {
 }
 
 /**
+ * Calls Gemini Interactions API with automatic retry/fallback on 429/503 errors.
+ */
+async function createInteractionWithFallback({ systemInstruction, inputSteps }) {
+  let lastError;
+  for (let i = 0; i < MODEL_CANDIDATES.length; i += 1) {
+    const model = MODEL_CANDIDATES[i];
+    try {
+      return await ai.interactions.create({
+        model,
+        system_instruction: systemInstruction,
+        input: inputSteps,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: SALES_RESPONSE_SCHEMA,
+        },
+        generation_config: {
+          temperature: 0.7,
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      const status = err?.status || err?.statusCode;
+      const isTransient = status === 429 || status === 503 || status === 500;
+      const hasFallback = i < MODEL_CANDIDATES.length - 1;
+      if (!isTransient || !hasFallback) {
+        throw err;
+      }
+      console.warn(
+        `[Gemini] Model ${model} returned ${status}; falling back to ${MODEL_CANDIDATES[i + 1]}...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Generates a sales response and structured lead qualification metadata.
  * @param {{ lead: Record<string, any>, history: Array<{ role: 'user'|'model', content: string }> }} params
  */
@@ -107,18 +148,9 @@ async function generateSalesReply({ lead, history }) {
   const systemInstruction = buildSystemInstruction(lead);
   const inputSteps = mapHistoryToSteps(history);
 
-  const interaction = await ai.interactions.create({
-    model: MODEL_NAME,
-    system_instruction: systemInstruction,
-    input: inputSteps,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: SALES_RESPONSE_SCHEMA,
-    },
-    generation_config: {
-      temperature: 0.7,
-    },
+  const interaction = await createInteractionWithFallback({
+    systemInstruction,
+    inputSteps,
   });
 
   const rawText = interaction.output_text || '';
